@@ -8,6 +8,7 @@
 3. رد الموديل بيظهر في الشات.
 
 المفتاح بيتقرأ من Streamlit Secrets ومش موجود في الكود أبداً.
+لو الموديل الأساسي مشغول، بنجرب موديلات تانية بالترتيب.
 """
 
 import streamlit as st
@@ -23,6 +24,9 @@ SYSTEM_PROMPT = (
     "Keep replies short, friendly and helpful."
 )
 
+# الموديلات بالترتيب: لو أول واحد مشغول بنجرب اللي بعده
+MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"]
+
 st.title("🤖 مساعد جاك")
 st.caption("مساعد ذكاء اصطناعي شغال بموديل Gemini من جوجل")
 
@@ -37,6 +41,27 @@ if not api_key:
     st.stop()
 
 client = genai.Client(api_key=api_key)
+
+
+def ask_gemini(history_text: str) -> str:
+    """يسأل الموديلات بالترتيب ويرجع أول رد ناجح."""
+    last_error = None
+    for model_name in MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=history_text,
+                config=genai.types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT
+                ),
+            )
+            return response.text
+        except Exception as error:
+            # نسجّل الغلط في اللوج ونجرب الموديل اللي بعده
+            print(f"model {model_name} failed: {error}")
+            last_error = error
+    raise last_error
+
 
 # ذاكرة الشات: بنحتفظ بالرسايل في session_state عشان تفضل ظاهرة
 if "messages" not in st.session_state:
@@ -63,13 +88,9 @@ if prompt:
                 ("المستخدم: " if m["role"] == "user" else "المساعد: ") + m["content"]
                 for m in st.session_state.messages[-10:]
             )
-            response = client.models.generate_content(
-                model="gemini-3.8-flash",
-                contents=history,
-                config=genai.types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT
-                ),
-            )
-            reply = response.text
-        st.markdown(reply)
+            try:
+                reply = ask_gemini(history)
+            except Exception:
+                reply = "السيرفر مشغول شوية دلوقتي 🙏 جرب تاني بعد دقيقة."
+            st.markdown(reply)
     st.session_state.messages.append({"role": "assistant", "content": reply})
