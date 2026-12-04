@@ -5,14 +5,11 @@
 النسخة العامة: تسجيل دخول بحساب جوجل + حد يومي لكل مستخدم.
 
 1. الزائر بيسجّل دخوله بحساب جوجل (st.login).
-2. كل مستخدم ليه حد رسايل في اليوم عشان محدش يستهلك الحصة كلها.
+2. لو حصة Gemini المجانية خلصت بيظهر رد لطيف بدل خطأ.
 3. الرسالة بتروح لموديل Gemini من جوجل مع آخر ١٠ رسايل كسياق.
 
 المفاتيح كلها في Streamlit Secrets، ومفيش أي سر في الكود.
 """
-
-import json
-from datetime import date
 
 import streamlit as st
 from google import genai
@@ -29,20 +26,8 @@ SYSTEM_PROMPT = (
 # الموديلات بالترتيب: لو واحد مشغول بنجرب اللي بعده
 MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"]
 
-# حد الاستخدام اليومي
-DAILY_LIMIT_PER_USER = 30      # رسالة لكل مستخدم في اليوم
-GLOBAL_DAILY_LIMIT = 900       # رسالة للموقع كله في اليوم
-USAGE_FILE = "usage.json"      # ملف العدّاد (بيتصفّر لو التطبيق اتعمله إعادة تشغيل)
-
-NOTICE = (
-    "ملحوظة مهمة: الرسايل بتتبعت لخدمة **Gemini من جوجل** عشان تتولّد الردود، "
-    "والنسخة المجانية ممكن جوجل تستخدم المحتوى لتحسين خدماتها. "
-    "**متكتبش أي معلومات شخصية أو حساسة هنا.**"
-)
-
 st.title("🤖 مساعد جاك")
 st.caption("موقع ذكاء اصطناعي مجاني، شغال بموديلات Gemini من جوجل")
-st.info(NOTICE)
 
 # ---------- مفتاح Gemini ----------
 try:
@@ -79,7 +64,7 @@ if not auth_configured():
 
 if not logged_in():
     st.markdown("### سجّل دخولك عشان تستخدم المساعد")
-    st.markdown("بتحتاج حساب جوجل بس، ومفيش أي بيانات بتتخزن عندنا غير عدد رسايلك اليومي.")
+    st.markdown("بتحتاج حساب جوجل بس.")
     if st.button("تسجيل الدخول بحساب جوجل"):
         st.login()
     st.stop()
@@ -90,35 +75,6 @@ with st.sidebar:
     st.write(f"👤 {user_email}")
     if st.button("تسجيل الخروج"):
         st.logout()
-
-
-# ---------- عدّاد الاستخدام اليومي ----------
-def load_usage() -> dict:
-    try:
-        with open(USAGE_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        data = {}
-    today = str(date.today())
-    if data.get("date") != today:
-        data = {"date": today, "users": {}, "total": 0}
-    return data
-
-
-def try_count(email: str):
-    """بيعدّ رسالة للمستخدم. بيرجع (مسموح؟, عدد رسايله النهارده)."""
-    data = load_usage()
-    used = data["users"].get(email, 0)
-    if used >= DAILY_LIMIT_PER_USER or data["total"] >= GLOBAL_DAILY_LIMIT:
-        return False, used
-    data["users"][email] = used + 1
-    data["total"] += 1
-    try:
-        with open(USAGE_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-    except Exception:
-        pass
-    return True, used + 1
 
 
 def ask_gemini(history_text: str) -> str:
@@ -150,14 +106,6 @@ for message in st.session_state.messages:
 
 prompt = st.chat_input("اكتب رسالتك هنا...")
 if prompt:
-    allowed, used = try_count(user_email)
-    if not allowed:
-        st.error(
-            f"وصلت للحد اليومي ({DAILY_LIMIT_PER_USER} رسالة). "
-            "الحد بيتصفّر كل يوم، تعالى بكرة 🙏"
-        )
-        st.stop()
-
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
@@ -170,8 +118,13 @@ if prompt:
             )
             try:
                 reply = ask_gemini(history)
-            except Exception:
-                reply = "السيرفر مشغول شوية دلوقتي 🙏 جرب تاني بعد دقيقة."
+            except Exception as error:
+                text = str(error).lower()
+                if "429" in text or "quota" in text or "resource_exhausted" in text:
+                    reply = "المساعد وصل للحد المجاني بتاع النهارده من جوجل 🙏 جرب تاني بعد شوية أو بكرة."
+                else:
+                    reply = "السيرفر مشغول شوية دلوقتي 🙏 جرب تاني بعد دقيقة."
             st.markdown(reply)
-            st.caption(f"رسايلك النهارده: {used} من {DAILY_LIMIT_PER_USER}")
     st.session_state.messages.append({"role": "assistant", "content": reply})
+
+st.caption("الرسايل بتتعالج بواسطة Gemini من جوجل.")
