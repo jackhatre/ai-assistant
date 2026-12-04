@@ -2,9 +2,9 @@
 """
 مساعد جاك - موقع ذكاء اصطناعي عام
 ==================================
-النسخة العامة: تسجيل دخول بحساب جوجل + حد يومي لكل مستخدم.
+نسخة مفتوحة للكل بدون تسجيل دخول.
 
-1. الزائر بيسجّل دخوله بحساب جوجل (st.login).
+1. أي زائر يقدر يكتب على طول.
 2. لو حصة Gemini المجانية خلصت بيظهر رد لطيف بدل خطأ.
 3. الرسالة بتروح لموديل Gemini من جوجل مع آخر ١٠ رسايل كسياق.
 
@@ -40,41 +40,6 @@ if not api_key:
     st.stop()
 
 client = genai.Client(api_key=api_key)
-
-
-# ---------- تسجيل الدخول ----------
-def auth_configured() -> bool:
-    """بنتأكد إن إعدادات الدخول موجودة في Secrets."""
-    try:
-        return bool(st.secrets["auth"]["client_id"])
-    except Exception:
-        return False
-
-
-def logged_in() -> bool:
-    try:
-        return bool(st.user.is_logged_in)
-    except Exception:
-        return False
-
-
-if not auth_configured():
-    st.info("التسجيل هيكون بحساب جوجل، ولسه بنكمّل إعداده. جرب بعد شوية 🙏")
-    st.stop()
-
-if not logged_in():
-    st.markdown("### سجّل دخولك عشان تستخدم المساعد")
-    st.markdown("بتحتاج حساب جوجل بس.")
-    if st.button("تسجيل الدخول بحساب جوجل"):
-        st.login()
-    st.stop()
-
-# المستخدم سجّل دخوله
-user_email = st.user.email
-with st.sidebar:
-    st.write(f"👤 {user_email}")
-    if st.button("تسجيل الخروج"):
-        st.logout()
 
 
 def ask_gemini(history_text: str) -> str:
