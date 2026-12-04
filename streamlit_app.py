@@ -1,46 +1,124 @@
 # -*- coding: utf-8 -*-
 """
-مساعد جاك - شات ذكاء اصطناعي على المتصفح
-==========================================
-تطبيق Streamlit بسيط:
-1. المستخدم يكتب رسالة في صندوق الشات.
-2. الرسالة بتروح لموديل Gemini من جوجل مع آخر ١٠ رسايل كسياق.
-3. رد الموديل بيظهر في الشات.
+مساعد جاك - موقع ذكاء اصطناعي عام
+==================================
+النسخة العامة: تسجيل دخول بحساب جوجل + حد يومي لكل مستخدم.
 
-المفتاح بيتقرأ من Streamlit Secrets ومش موجود في الكود أبداً.
-لو الموديل الأساسي مشغول، بنجرب موديلات تانية بالترتيب.
+1. الزائر بيسجّل دخوله بحساب جوجل (st.login).
+2. كل مستخدم ليه حد رسايل في اليوم عشان محدش يستهلك الحصة كلها.
+3. الرسالة بتروح لموديل Gemini من جوجل مع آخر ١٠ رسايل كسياق.
+
+المفاتيح كلها في Streamlit Secrets، ومفيش أي سر في الكود.
 """
+
+import json
+from datetime import date
 
 import streamlit as st
 from google import genai
 
-# إعداد الصفحة: العنوان اللي يظهر في تاب المتصفح والأيقونة
 st.set_page_config(page_title="مساعد جاك", page_icon="🤖")
 
-# شخصية المساعد: عدّل الجمل دي زي ما تحب
+# ---------- الإعدادات ----------
 SYSTEM_PROMPT = (
-    "You are Jack's personal assistant. "
+    "You are a helpful AI assistant on Jack's public website. "
     "Reply in Egyptian Arabic unless the user writes in English. "
     "Keep replies short, friendly and helpful."
 )
 
-# الموديلات بالترتيب: لو أول واحد مشغول بنجرب اللي بعده
+# الموديلات بالترتيب: لو واحد مشغول بنجرب اللي بعده
 MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"]
 
-st.title("🤖 مساعد جاك")
-st.caption("مساعد ذكاء اصطناعي شغال بموديل Gemini من جوجل")
+# حد الاستخدام اليومي
+DAILY_LIMIT_PER_USER = 30      # رسالة لكل مستخدم في اليوم
+GLOBAL_DAILY_LIMIT = 900       # رسالة للموقع كله في اليوم
+USAGE_FILE = "usage.json"      # ملف العدّاد (بيتصفّر لو التطبيق اتعمله إعادة تشغيل)
 
-# قراءة المفتاح من Secrets (بيتحط في لوحة إعدادات التطبيق، مش في الكود)
+NOTICE = (
+    "ملحوظة مهمة: الرسايل بتتبعت لخدمة **Gemini من جوجل** عشان تتولّد الردود، "
+    "والنسخة المجانية ممكن جوجل تستخدم المحتوى لتحسين خدماتها. "
+    "**متكتبش أي معلومات شخصية أو حساسة هنا.**"
+)
+
+st.title("🤖 مساعد جاك")
+st.caption("موقع ذكاء اصطناعي مجاني، شغال بموديلات Gemini من جوجل")
+st.info(NOTICE)
+
+# ---------- مفتاح Gemini ----------
 try:
     api_key = st.secrets["GEMINI_API_KEY"]
 except Exception:
     api_key = None
 
 if not api_key:
-    st.warning("مفتاح Gemini مش متظبط لسه. ضيف `GEMINI_API_KEY` في إعدادات التطبيق (Secrets).")
+    st.warning("الموقع لسه بيتظبط. جرب بعد شوية.")
     st.stop()
 
 client = genai.Client(api_key=api_key)
+
+
+# ---------- تسجيل الدخول ----------
+def auth_configured() -> bool:
+    """بنتأكد إن إعدادات الدخول موجودة في Secrets."""
+    try:
+        return bool(st.secrets["auth"]["client_id"])
+    except Exception:
+        return False
+
+
+def logged_in() -> bool:
+    try:
+        return bool(st.user.is_logged_in)
+    except Exception:
+        return False
+
+
+if not auth_configured():
+    st.info("التسجيل هيكون بحساب جوجل، ولسه بنكمّل إعداده. جرب بعد شوية 🙏")
+    st.stop()
+
+if not logged_in():
+    st.markdown("### سجّل دخولك عشان تستخدم المساعد")
+    st.markdown("بتحتاج حساب جوجل بس، ومفيش أي بيانات بتتخزن عندنا غير عدد رسايلك اليومي.")
+    if st.button("تسجيل الدخول بحساب جوجل"):
+        st.login()
+    st.stop()
+
+# المستخدم سجّل دخوله
+user_email = st.user.email
+with st.sidebar:
+    st.write(f"👤 {user_email}")
+    if st.button("تسجيل الخروج"):
+        st.logout()
+
+
+# ---------- عدّاد الاستخدام اليومي ----------
+def load_usage() -> dict:
+    try:
+        with open(USAGE_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+    today = str(date.today())
+    if data.get("date") != today:
+        data = {"date": today, "users": {}, "total": 0}
+    return data
+
+
+def try_count(email: str):
+    """بيعدّ رسالة للمستخدم. بيرجع (مسموح؟, عدد رسايله النهارده)."""
+    data = load_usage()
+    used = data["users"].get(email, 0)
+    if used >= DAILY_LIMIT_PER_USER or data["total"] >= GLOBAL_DAILY_LIMIT:
+        return False, used
+    data["users"][email] = used + 1
+    data["total"] += 1
+    try:
+        with open(USAGE_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception:
+        pass
+    return True, used + 1
 
 
 def ask_gemini(history_text: str) -> str:
@@ -57,33 +135,35 @@ def ask_gemini(history_text: str) -> str:
             )
             return response.text
         except Exception as error:
-            # نسجّل الغلط في اللوج ونجرب الموديل اللي بعده
             print(f"model {model_name} failed: {error}")
             last_error = error
     raise last_error
 
 
-# ذاكرة الشات: بنحتفظ بالرسايل في session_state عشان تفضل ظاهرة
+# ---------- الشات ----------
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# عرض الرسايل القديمة
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# صندوق الكتابة تحت
 prompt = st.chat_input("اكتب رسالتك هنا...")
 if prompt:
-    # رسالة المستخدم
+    allowed, used = try_count(user_email)
+    if not allowed:
+        st.error(
+            f"وصلت للحد اليومي ({DAILY_LIMIT_PER_USER} رسالة). "
+            "الحد بيتصفّر كل يوم، تعالى بكرة 🙏"
+        )
+        st.stop()
+
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # رد المساعد
     with st.chat_message("assistant"):
         with st.spinner("بيفكر..."):
-            # بنبعت آخر ١٠ رسايل كسياق عشان المساعد يفضل فاكر الكلام
             history = "\n".join(
                 ("المستخدم: " if m["role"] == "user" else "المساعد: ") + m["content"]
                 for m in st.session_state.messages[-10:]
@@ -93,4 +173,5 @@ if prompt:
             except Exception:
                 reply = "السيرفر مشغول شوية دلوقتي 🙏 جرب تاني بعد دقيقة."
             st.markdown(reply)
+            st.caption(f"رسايلك النهارده: {used} من {DAILY_LIMIT_PER_USER}")
     st.session_state.messages.append({"role": "assistant", "content": reply})
